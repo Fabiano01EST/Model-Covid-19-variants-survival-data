@@ -1,0 +1,1456 @@
+---
+title: "Análise de sobrevivência aplicação de dados sobre a duração do contagil das variantes da covid-19"
+author: "fabiano"
+date: '`r Sys.Date()`'
+encoding: "UTF-8"
+format: 
+  html:
+    code-fold: true
+    code-tools: true
+editor: visual
+---
+
+## **Introdução : Descricao Geral:**
+
+### Esta relação armazena informações sobre variantes do SARS-CoV-2 identificadas em diferentes paises, incluindo covariáveis epidemiologicos, temporais e de censura para analise de sobrevivência. A relação possui 4113 registros linhas, apos a remoção de valores ausentes (NAs) em algumas variáveis o banco passou a ter 3.585 observações e 12 variáveis de estudo, temos como objetivo ajustar modelos para modelar **o tempo de duração de epidemias de covid-19 nos países** com base em fatores taxa mortalidade, taxa de crescimento, total de casos dentre outros...
+
+------------------------------------------------------------------------
+
+## O banco de dados SurvVariants, possui as seguintes variáveis:
+
+-   
+
+    ### **Country**: Nome do país onde a variante foi identificada.
+
+-   
+
+    ### **first_seq**:Data da primeira detecção da variante no país.
+
+-   
+
+    ### **last_seq**:Data da última detecção da variante no país.
+
+-   
+
+    ### **num_seqs**: quantidade de vezes que o vírus foi analisado geneticamente no país.
+
+-   
+
+    ### **variant**: Nome da variante viral (e.g., S.Q677).
+
+-   
+
+    ### **censure_date**: censura usada na análise de sobrevivência.
+
+-   
+
+    ### **duration** Duração (em dias) entre a primeira detecção e a data de censura.
+
+-   
+
+    ### **censored**: indica se o evento foi censurado (**TRUE**) ou observado (**FALSE**).
+
+-   
+
+    ### **mortality_rate**: Taxa de mortalidade no período (mortes /casos).
+
+-   
+
+    ### **total_cases**: Número total de casos confirmados no país.
+
+-   
+
+    ### **total_deaths**: Número total de mortes registradas.
+
+-   
+
+    ### **growth_rate** Taxa de crescimento da variante;
+
+------------------------------------------------------------------------
+
+## 🧬 uma breve introdução dos tipos de variantes da covid-19
+
+### Este Banco de dados que estamos trabalhando apresenta as variantes do SARS-CoV-2, as mesmas seguem diferentes convenções de nomenclatura, incluindo classificações genômicas, designações da OMS e descrições baseadas em mutações específicas.
+
+------------------------------------------------------------------------
+
+## 🧾 Tipos de Nomenclatura
+
+------------------------------------------------------------------------
+
+## 1️⃣ Nomenclatura Genômica (Nextstrain / GISAID)
+
+## Essa nomenclatura combina o ano da detecção com o clado e um subtipo derivado da árvore filogenética.
+
+### **Exemplos:**
+
+-   
+
+    ### `20A.EU1`, `20B.S.732A`, `21A.Delta`
+
+-   
+
+    ### `20I.Alpha.V1` → Variante Alfa (linhagem B.1.1.7)
+
+-   
+
+    ### `20J.Gamma.V3` → Variante Gama (linhagem P.1)
+
+-   
+
+    ### `21K.Omicron` → Variante Ômicron
+
+> Essas classificações são adotadas por plataformas como **Nextstrain** e **GISAID**, que monitoram a evolução genômica do vírus globalmente.
+
+------------------------------------------------------------------------
+
+### 2️⃣ Nomenclatura da OMS (Alfabeto Grego)
+
+### A **Organização Mundial da Saúde (OMS)** utiliza letras do alfabeto grego para nomear variantes de preocupação (VOCs) e de interesse (VOIs), visando facilitar a comunicação pública.
+
+### **Exemplos:**
+
+-   
+
+    ### **Alpha**, **Beta**, **Gamma**, **Delta**, **Omicron**
+
+-   
+
+    ### `20H.Beta.V2` → Variante Beta, inicialmente detectada na África do Sul
+
+------------------------------------------------------------------------
+
+### 3️⃣ Mutações Específicas na Proteína Spike (S)
+
+### Muitas variantes são descritas com base em **mutações pontuais na proteína spike**, componente-chave na entrada do vírus nas células humanas.
+
+### **Formato geral:** `S.X###Y`
+
+-   
+
+    ### `X`: aminoácido original
+
+-   
+
+    ### `###`: posição na sequência da proteína spike
+
+-   
+
+    ### `Y`: aminoácido resultante da mutação
+
+### **Exemplos:**
+
+-   
+
+    ### `S.E484`, `S.N501`, `S.P681`, `S.K417`, `S.Y144-`
+
+> Essas mutações podem estar associadas a **aumento da transmissibilidade**, **maior afinidade pelo receptor ACE2** ou **capacidade de escape da resposta imune**.
+
+------------------------------------------------------------------------
+
+### 4️⃣ Subvariantes com Apelidos (Mutação Q677H)
+
+### Algumas subvariantes que compartilham a mutação `S.Q677H` receberam **apelidos informais** de grupos de pesquisa para facilitar a referência.
+
+### **Exemplos:**
+
+-   
+
+    ### `S.Q677H.Bluebird`, `S.Q677H.Robin1`, `S.Q677H.Quail`
+
+-   
+
+    ### Outras variações: `S.Q677P.Pelican`, `S.Q677R.Roadrunner`
+
+> Esses nomes distinguem **linhagens emergentes com mutações convergentes** em regiões críticas da spike.
+
+------------------------------------------------------------------------
+
+### 5️⃣ Clusters Regionais e Outras Mutações Genômicas
+
+### Algumas variantes representam **agrupamentos regionais** ou possuem mutações relevantes **fora da proteína spike**.
+
+### **Exemplos:**
+
+-   
+
+    ### `DanishCluster` → variante associada à Dinamarca (incluindo casos ligados a visons)
+
+-   
+
+    ### `Delta.145H`, `Delta.250I`, `Delta.299I` → subvariantes da linhagem Delta com mutações adicionais
+
+-   
+
+    ### `ORF1a.S3675` → mutação no gene ORF1a, uma região não estrutural do genoma viral
+
+------------------------------------------------------------------------
+
+```{r,  warning=FALSE }
+# pacotes de analise de Sobrevivencia Classica e manipuylações de gráficos
+# Função para verificar, instalar e carregar pacotes de forma eficiente
+install_and_load <- function(pkgs) {
+  # Verifica quais pacotes não estão instalados
+  new_pkgs <- pkgs[!(pkgs %in% installed.packages()[, "Package"])]
+  # Instala os pacotes que faltam
+  if (length(new_pkgs) > 0) {
+    install.packages(new_pkgs, dependencies = TRUE)
+  }
+  # Carrega todos os pacotes necessários (silenciosamente)
+  sapply(pkgs, require, character.only = TRUE)
+}
+
+# Lista de pacotes para a análise
+pacotes <- c(
+  "survival", "scales", "parfm", "tidyr","muhaz",
+  "rms", "summarytools", "flexsurv","ggRandomForests", 
+  "survminer", "readxl", "dplyr", "ggplot2", "fBasics", "questionr","timereg" , "tidyverse", "lmtest", "GGally", "randomForestSRC", "gridExtra", "kableExtra", "Hmisc"
+)
+
+suppressMessages(
+  suppressWarnings(
+    tryCatch({
+      invisible(capture.output({
+# Carregar os pacotes
+lapply(pacotes, library, character.only = TRUE)
+      }))
+    }, error = function(e) NULL)
+  )
+)
+# Executa a função para garantir que todos os pacotes estejam prontos para uso
+install_and_load(pacotes)
+
+```
+
+## O banco de dados tem as seguintes características
+
+```{r , warning= F, message= F}
+
+#O objetivo deste estudo foi analisar o tempo decorrido
+#entre o chegada da variante de covid-19 até o termino 
+
+
+# carregando os surv_variants  ----------------------------------------------------
+surv_variants <- read_csv("surv_variants.csv", local = locale(encoding = "latin1", decimal_mark = ","));
+#variáveis usadas para análise descritiva e modelagem
+surv_variants$duration <- as.numeric(surv_variants$duration) %>% round()
+surv_variants$Country <- as.factor(surv_variants$Country) 
+surv_variants$variant <- as.factor(surv_variants$variant)
+surv_variants$num_seqs = as.numeric(surv_variants$num_seqs)
+surv_variants$mortality_rate = surv_variants$mortality_rate %>%  as.numeric() %>% round(digits = 2)
+surv_variants$censored = as.factor(surv_variants$censored)
+surv_variants$total_deaths = as.numeric(surv_variants$total_deaths) %>% round()
+surv_variants$total_cases = as.numeric(surv_variants$total_cases) %>% round()
+surv_variants$growth_rate = as.numeric(surv_variants$growth_rate) %>% round()
+surv_variants$mortality_rate =   as.numeric(surv_variants$mortality_rate) ; 
+suppressMessages(
+  suppressWarnings(
+    tryCatch({
+      invisible(capture.output({
+attach(surv_variants);
+      }))
+    }, error = function(e) NULL)
+  )
+)
+surv_variants = na.omit(surv_variants); surv_variants
+
+```
+
+### Análise descritiva de algumas medidas para entender as variáveis em questão no banco de dados
+
+```{r , warning= F, message= F}
+#requir
+#Descritiva básica
+attach(surv_variants)
+descritiva2 <- surv_variants  %>%
+  select(duration, mortality_rate,
+         total_cases, total_cases,
+         total_deaths, growth_rate 
+         ) %>%
+  fBasics::basicStats() %>%
+  round(digits = 2);
+descritiva2
+#descritiva2 = descritiva2[-c(1, 9, 10, 11, 12, 13, 15, 16), ] ; descritiva2
+```
+
+```{r,  }
+surv_variants2 <- surv_variants  %>%
+  select(
+    duration, 
+    num_seqs,
+    variant,
+    Country, 
+    censored,
+    mortality_rate,
+    total_cases,
+    total_deaths,
+    growth_rate
+  ) %>%
+  mutate(
+    # duration ,
+    # total_cases = log10(total_cases + 1),
+    # total_deaths = log10(total_deaths + 1),
+    # mortality_rate = log(mortality_rate + 1),
+    # growth_rate = log10(growth_rate + 1),
+    # num_seqs = log10(num_seqs + 1),
+    
+    # Atribuição manual de continentes
+    Continente = case_when(
+      # Europa
+      Country %in% c("Albania", "Andorra", "Armenia", "Austria", "Azerbaijan", "Belarus", "Belgium", "Bosnia and Herzegovina",
+                     "Bulgaria", "Croatia", "Cyprus", "Czech Republic", "Denmark", "Estonia", "Finland", "France", "Georgia",
+                     "Germany", "Greece", "Hungary", "Iceland", "Ireland", "Italy", "Kosovo", "Latvia", "Liechtenstein",
+                     "Lithuania", "Luxembourg", "Malta", "Moldova", "Monaco", "Montenegro", "Netherlands", "North Macedonia",
+                     "Norway", "Poland", "Portugal", "Romania", "Russia", "Serbia", "Slovakia", "Slovenia", "Spain",
+                     "Sweden", "Switzerland", "Turkey", "Ukraine", "UK") ~ "Europe",
+      # Ásia
+      Country %in% c("Afghanistan", "Bahrain", "Bangladesh", "Brunei", "Cambodia", "China", "India", "Indonesia", "Iran",
+                     "Iraq", "Israel", "Japan", "Jordan", "Kazakhstan", "Kuwait", "Laos", "Lebanon", "Malaysia", "Maldives",
+                     "Mongolia", "Nepal", "Oman", "Pakistan", "Palestine", "Philippines", "Qatar", "Saudi Arabia", "Singapore",
+                     "South Korea", "Sri Lanka", "Taiwan", "Thailand", "Timor-Leste", "Turkey", "United Arab Emirates",
+                     "Uzbekistan", "Vietnam") ~ "Asia",
+      # África
+      Country %in% c("Algeria", "Angola", "Benin", "Botswana", "Burkina Faso", "Burundi", "Cabo Verde", "Cameroon", "Central African Republic",
+                     "Chad", "Comoros", "Congo (Brazzaville)", "Congo (Kinshasa)", "Côte d'Ivoire", "Djibouti", "Egypt", "Equatorial Guinea",
+                     "Eswatini", "Ethiopia", "Gabon", "Gambia", "Ghana", "Guinea", "Guinea-Bissau", "Kenya", "Liberia", "Libya",
+                     "Madagascar", "Malawi", "Mali", "Mauritius", "Morocco", "Mozambique", "Namibia", "Niger", "Nigeria", "Rwanda",
+                     "Senegal", "Seychelles", "Sierra Leone", "Somalia", "South Africa", "South Sudan", "Sudan", "Togo", "Tunisia",
+                     "Uganda", "Zambia", "Zimbabwe") ~ "Africa",
+      # Américas (Norte, Central e Sul)
+      Country %in% c("Antigua and Barbuda", "Argentina", "Bahamas", "Barbados", "Belize", "Bolivia", "Brazil", "Canada",
+                     "Chile", "Colombia", "Costa Rica", "Cuba", "Dominica", "Dominican Republic", "Ecuador", "El Salvador",
+                     "Grenada", "Guatemala", "Guyana", "Haiti", "Honduras", "Jamaica", "Mexico", "Nicaragua", "Panama",
+                     "Paraguay", "Peru", "Saint Kitts and Nevis", "Saint Lucia", "Saint Vincent and the Grenadines",
+                     "Suriname", "Trinidad and Tobago", "Uruguay", "USA", "Venezuela") ~ "Americas",
+      # Oceania
+      Country %in% c("Australia", "Fiji", "New Zealand", "Papua New Guinea", "Solomon Islands") ~ "Oceania",
+      # Caso não esteja listado
+      TRUE ~ "Outro"
+    )
+  ) %>%
+  rename(
+    `Duração` = duration,
+    `Sequências detectadas`= num_seqs,
+    `Status` = censored,
+    `Variante` = variant,
+    `Taxa de mortalidade` = mortality_rate,
+    `Total de Casos` = total_cases,
+    `Total de Mortes` = total_deaths,
+    `Taxa de crescimento` = growth_rate
+  ) %>%
+  mutate(
+    Grupo = case_when(
+      grepl("^S\\.", `Variante`) ~ "Mutação Spike",
+      grepl("^20|^21", `Variante`) ~ "Variantes WHO",
+      TRUE ~ "Outros"
+    )
+  )
+
+surv_variants2$`Status` <- as.numeric(surv_variants2$`Status`) - 1
+surv_variants2$Grupo <- as.factor(surv_variants2$Grupo)
+surv_variants2$Continente <- as.factor(surv_variants2$Continente)
+#surv_variants2 = surv_variants 2 %>% na.omit() ;  
+```
+
+## Proporção de variantes com base no Grupo
+
+```{r,  }
+# Frequência por Grupo
+surv_variants2  %>%
+  count(Grupo, sort = TRUE) %>%
+  mutate(Proporção = n / sum(n))
+
+
+```
+
+## Proporção de variantes com base no Continente.
+
+```{r}
+# Frequência da variável variant
+surv_variants2  %>%
+  count(Continente, sort = TRUE) %>%
+  mutate(Proporção = n / sum(n))
+
+```
+
+```{r,  }
+# Etapas.numeric()# Etapa 2: Transformar para formato longo
+surv_variants2_long <- surv_variants2 %>%
+  pivot_longer(
+    cols = c(
+             "Duração", 
+             "Sequências detectadas",
+             "Taxa de mortalidade", 
+             "Total de Casos", 
+             "Total de Mortes", 
+             "Taxa de crescimento"),
+    names_to = "variavel", 
+    values_to = "valor"
+  )
+
+```
+
+
+## boxplot para entender a distribuição das variáveis com base no Grupo das varinates.
+
+```{r , warning= F, message= F, fig.height=12, fig.width= 12}
+# Remover valores ausentes ou não finitos antes de gerar o gráfico
+#surv_variants 2_long_clean <- surv_variants 2_long %>%
+#  filter(!is.na(valor) & is.finite(valor))
+
+# Boxplot com tratamento de valores ausentes
+ggplot(surv_variants2_long, aes(x = Grupo, y = valor)) +
+  geom_boxplot() +
+  facet_wrap(~ variavel, scales = "free_y") +
+  stat_boxplot(geom = "errorbar", width = 0.5, color = "black") +
+ # coord_flip() +
+  labs(
+    title = "Boxplot de Variáveis Epidemiológicas",
+    x = "Grupo da variantes Covid-19",
+    y = expression("Valor observado")
+  ) +
+  #scale_y_log10(labels = scales::comma)+
+  scale_y_continuous(
+   labels = scales::label_comma(
+    decimal.mark = ",",     # Usa vírgula como separador decimal
+    big.mark = ".",          # Usa ponto como separador de milhar
+    ))+
+  scale_x_discrete(  # Pode ser omitido, pois já está com nomes amigáveis
+    labels = c(
+      "Duração" = "Duração",
+      "Sequências detectadas" = "Sequências detectadas",
+      "Taxa de mortalidade" = "Taxa de Mortalidade",
+      "Total de Casos" = "Total de Casos",
+      "Total de Mortes" = "Total de Mortes",
+      "Taxa de crescimento" = "Taxa de Crescimento"
+    )
+  ) +
+  theme_bw() +
+  theme(
+    axis.text.x = element_text(size = 14, angle = 45, hjust = 1),
+    axis.text.y = element_text(size = 14),
+    axis.title.x = element_text(size = 16),
+    axis.title.y = element_text(size = 16),
+    plot.title = element_text(size = 18, face = "bold", hjust = 0.5)
+  )
+```
+
+### Como podemos observar em praticamente todas as variáveis (com exceções da variáveil taxa de crescimento) a classe das variantes da mutação spike desmonstraram ser mais efetiva na duração, possui um maior numero de sequências, ter um maior números de casos ainda que bem pouca diferença entre os demais classes e liderar o total de mortes.
+
+```{r , warning= F, message= F, fig.height=12, fig.width= 12}
+#requir
+#boxplot para as variáveis com base no no continente
+surv_variants2_long %>%
+  filter(is.finite(valor)) %>%  # remove Inf, -Inf, NaN
+  ggplot(aes(x = Continente, y = valor)) +
+  geom_boxplot() +
+  facet_wrap(~ variavel, scales = "free") +
+    stat_boxplot(geom = "errorbar", width = 0.5, color = "black") +
+    labs(
+    title = "Boxplot de Variáveis Epidemiológicas",
+    x = "Grupo dos Continentes",
+    y = expression("Valor observado")
+  )+
+ scale_y_continuous(
+   labels = scales::label_comma(
+    decimal.mark = ",",     # Usa vírgula como separador decimal
+    big.mark = ".",          # Usa ponto como separador de milhar
+    ))+
+  theme_bw() +
+ # scale_y_log10(labels = scales::comma)+
+  theme(
+    axis.text.x = element_text(size = 14, angle = 45, hjust = 1),
+    axis.text.y = element_text(size = 14),
+    axis.title.x = element_text(size = 16),
+    axis.title.y = element_text(size = 16),
+    plot.title = element_text(size = 18, face = "bold", hjust = 0.5)
+  )
+```
+
+### observamos que o continente europeu posssui para todas claase das variantes a maior duração epimilógica, existe variantes que ultrapassaram 600 dias, algo en torno de 1 ano e seis meses, para a taxa de mortalidade, total de mortes e taxa de crescimentos domina em nuemros obsolutos, apresnetando as maiores variáveis entre as variantes. Para o número de sequencias o países que se encaixam no continente das americas, ou seja, america do norte, sul e central foram as que apresentaram maiores números.
+
+
+## gráfico de barras para Variáveis Epidemiológicas por Grupo de Variantes
+
+```{r , warning= F, message= F, fig.height=12, fig.width= 12}
+# Gráfico de barras: para cada continente, barras por grupo, facetadas por variável
+ggplot(surv_variants2_long, aes(x = Continente, y = valor, fill = Grupo)) +
+  stat_summary(fun = mean, geom = "col", position = position_dodge(width = 0.8)) +
+  facet_wrap(~ variavel, scales = "free_y") +
+  labs(
+    title = "Média das Variáveis Epidemiológicas por Continente e Grupo de Variantes",
+    x = "Continente",
+    y = "Valor médio observado",
+    fill = "Grupo da Variante"
+  ) +
+  scale_y_continuous(labels = label_comma(decimal.mark = ",", big.mark = ".")) +
+  theme_bw() +
+  theme(
+    axis.text.x = element_text(size = 12, angle = 45, hjust = 1),
+    axis.text.y = element_text(size = 12),
+    axis.title = element_text(size = 14),
+    plot.title = element_text(size = 16, face = "bold", hjust = 0.5),
+    legend.position = "right"
+  )
+```
+
+
+
+## **Distribuições para cada uma das variáveis visualizadas com o histograma**
+
+```{r , fig.height=12, fig.width= 12}
+suppressMessages(
+  suppressWarnings(
+    tryCatch({
+      invisible(capture.output({
+attach(surv_variants2)
+# Criar o gráfico ggpairs com cores baseadas na variável 'Status' e demais fatores
+surv_variants3 <- surv_variants2 %>%
+  select(`Duração`, Status)
+surv_variants4 <- surv_variants2 %>%
+  select(`Taxa de mortalidade`, Status)
+surv_variants5 <- surv_variants2 %>%
+  select(`Total de Casos`, Status) 
+surv_variants6 <- surv_variants2 %>%
+  select(`Total de Mortes`, Status)
+surv_variants7 <- surv_variants2 %>%
+  select(`Taxa de crescimento`, Status)
+surv_variants8 <- surv_variants2 %>%
+  select(`Sequências detectadas`, Status)
+
+# Função para histograma com percentual e cor por Status
+hist_percent <- function(data, mapping, var_name = NULL, ...) {
+  x_limits <- switch(
+    var_name,
+    "Duração" = c(0, max(data[[var_name]], na.rm = TRUE)),
+    "Sequências detectadas" = c(0, max(data[[var_name]], na.rm = TRUE)),
+    "Taxa de mortalidade" = c(0, max(data[[var_name]], na.rm = TRUE)),
+    "Total de Casos" = c(0, max(data[[var_name]], na.rm = TRUE)),
+    "Total de Mortes" = c(0, max(data[[var_name]], na.rm = TRUE)),
+    "Taxa de crescimento" = c(0, max(data[[var_name]], na.rm = TRUE)),
+    NULL
+  )
+  
+  label_short <- label_number(scale_cut = cut_short_scale())
+  
+  p <- ggplot(data, mapping) +
+    geom_histogram(
+      aes(y = after_stat(count / sum(count) * 100), fill = as.factor(Status)),
+      bins = 30, alpha = 0.7, position = "identity", boundary = 0
+    ) +
+    ylab("Percentual (%)") +
+    xlab("") +
+    scale_fill_hue(direction = -1) +
+    theme_minimal() +
+    theme(legend.position = "none")
+  
+  if (!is.null(x_limits)) {
+    p <- p + scale_x_continuous(limits = x_limits, labels = label_short)
+  }
+  
+  return(p)
+}
+
+
+
+# Tema
+tema = theme(strip.text.y = element_blank(),
+             axis.text.x = element_text(size = 14),
+             strip.text = element_text(size = 14),
+             axis.text.y = element_text(size = 14),
+             axis.title.x = element_text(size = 16),
+             axis.title.y = element_text(size = 16),
+             legend.text = element_text(size = 16),
+             legend.title = element_text(size = 14),
+             plot.title = element_text(size = 18, face = "bold", hjust = 0.5)
+) 
+
+# Função para gerar cada gráfico
+gera_grafico <- function(df, var) {
+  ggpairs(
+    df,
+    columns = var,
+    mapping = aes(color = as.factor(Status), fill = as.factor(Status)),
+    columnLabels = var,
+    diag = list(continuous = wrap(hist_percent, var_name = var)),
+    lower = list(continuous = wrap("points")),
+    upper = list(continuous = wrap("density"))
+  ) + theme_bw() + tema
+}
+# Gráficos
+t1 <- gera_grafico(surv_variants3, "Duração")
+t2 <- gera_grafico(surv_variants4, "Taxa de mortalidade")
+t3 <- gera_grafico(surv_variants5, "Total de Casos")
+t4 <- gera_grafico(surv_variants6, "Total de Mortes")
+t5 <- gera_grafico(surv_variants7, "Taxa de crescimento")
+t6 <- gera_grafico(surv_variants8, "Sequências detectadas")
+
+# Converter os objetos ggpairs em grobs usando ggplot
+grob1 <-  ggmatrix_gtable(t1); 
+grob2 <-  ggmatrix_gtable(t2);
+grob3 <-  ggmatrix_gtable(t3); 
+grob4 <-  ggmatrix_gtable(t4); 
+grob5 <-  ggmatrix_gtable(t5); 
+grob6 <-  ggmatrix_gtable(t6); 
+# Organizar os gráficos em uma grade 2x2
+library(grid)
+grid.arrange(
+  grob4, grob5, grob3, grob1, grob2, grob6, 
+  ncol = 3, nrow = 2,
+  top = textGrob(
+    "Histograma para variáveis Epidemiológicas",
+    gp = gpar(fontsize = 18, fontface = "bold"),
+    just = "center"
+  )
+);
+      }))
+    }, error = function(e) NULL)
+  )
+)
+
+```
+
+### Uma etapa importante do estudo é a verificação da multicolinearidade entre as covariáveis. Como a maioria dessas variáveis apresenta distribuição assimétrica, optamos por utilizar o coeficiente de correlação de Spearman, que atribui postos aos dados em vez de mensurar diretamente a relação linear entre os valores brutos, como faz o coeficiente de Pearson.
+
+## Gráfico de Pares / Pairs Plot / Scatterplot Matrix
+
+```{r , fig.height=12, fig.width= 12}
+suppressMessages(
+  suppressWarnings(
+    tryCatch({
+      invisible(capture.output({
+
+# Formatação para valores grandes: 1K, 1M, etc.
+label_short <- label_number(scale_cut = cut_short_scale())
+
+# Função para histograma com contagem absoluta (painel diagonal)
+hist_formatado <- function(data, mapping, ...) {
+  ggplot(data, mapping) +
+    geom_histogram(aes(fill = as.factor(Status)),
+                   alpha = 0.6, position = "identity", color = "gray40") +
+    scale_x_continuous(
+      name = as_label(mapping$x),
+      labels = label_short
+    ) +
+    scale_y_continuous(
+      name = "Frequência",
+      labels = label_short
+    ) +
+    scale_fill_hue(direction = -1) +
+    theme_minimal() +
+    theme(
+      legend.position = "none",
+      axis.text = element_text(size = 16),
+      axis.title = element_text(size = 16)
+    )
+}
+
+# Função para painel inferior (dispersão) com eixos formatados
+scatter_custom <- function(data, mapping, ...) {
+  ggplot(data, mapping) +
+    geom_point(alpha = 0.4, size = 2) +
+    scale_x_continuous(labels = label_short) +
+    scale_y_continuous(labels = label_short) +
+    theme_minimal() +
+    theme(
+      axis.text = element_text(size = 16),
+      axis.title = element_blank()
+    )
+}
+
+# Função para painel superior (correlação)
+heatmap_cor_pair <- function(data, mapping, method = "spearman", ...) {
+  x_var <- eval_data_col(data, mapping$x)
+  y_var <- eval_data_col(data, mapping$y)
+  cor_value <- cor(x_var, y_var, method = method, use = "pairwise.complete.obs")
+  
+  ggplot(data.frame(x = "", y = "", cor = cor_value), aes(x, y, fill = cor)) +
+    geom_tile() +
+    geom_text(aes(label = round(cor, 2)), size = 5) +
+    scale_fill_gradient2(low = "blue", mid = "white", high = "red", midpoint = 0,
+                         limits = c(-1, 1), name = "Correlação") +
+    theme_void() +
+    theme(legend.position = "none")
+}
+
+# Aplicação do ggpairs
+ggpairs(
+  surv_variants2[, -c(1, 3, 4, 5, 10, 11)],
+  mapping = aes(color = as.factor(Status)),
+  upper = list(continuous = wrap(heatmap_cor_pair)),
+  lower = list(continuous = wrap(scatter_custom)),
+  diag = list(continuous = wrap(hist_formatado))
+) +
+  theme_bw() +
+  theme(
+    axis.text.x = element_text(size = 12),
+    axis.text.y = element_text(size = 12),
+    legend.text = element_text(size = 12),
+    legend.title = element_text(size = 12),
+    axis.title.x = element_text(size = 12),
+    axis.title.y = element_text(size = 12)
+  )
+      }))
+    }, error = function(e) NULL)
+  )
+)
+
+
+```
+
+### as correlações observadas maiores são entre o números de casos e taxa de mortalidade, fica claro que quanto maior o número de casos maior será a parcela de Óbitos apresentados, outras variáveis como sequência de casos também gera maior influência sobre as variáveis taxa mortalidade, total de casos e mortes.
+
+## Estimação da sobrevivência Via Kaplan Meier
+
+```{r , fig.height=12, fig.width= 12, warning= F}
+# Ajuste dos modelos de sobrevivência
+fit0 <- survfit(Surv(Duração, Status) ~ 1, data = surv_variants2)
+fit1 <- survfit(Surv(Duração, Status) ~ Grupo, data = surv_variants2)
+fit2 <- survfit(Surv(Duração, Status) ~ Continente, data = surv_variants2)
+
+# Extrair dados para ggplot com surv_summary e usar a coluna strata para grupos
+df0 <- surv_summary(fit0, data = surv_variants2) %>% mutate(group = "Global")
+df1 <- surv_summary(fit1, data = surv_variants2) %>% mutate(group = factor(strata))
+df2 <- surv_summary(fit2, data = surv_variants2) %>% mutate(group = factor(strata))
+
+# Ajustar nomes dos grupos
+levels(df1$group) <- c("Mutação Spike", "Outros", "Variante WHO")
+
+# Defina vetor continentes (exemplo, substitua conforme seu dado real)
+continentes <- c("África", "Américas", "Ásia", "Europa", "Oceania", "Outro")
+levels(df2$group) <- continentes
+
+# Paletas de cores
+paleta_global <- c("Global" = "#2C3E50")
+paleta_variante <- c("Mutação Spike" = "#E74C3C", "Outros" = "#3498DB", "Variante WHO" = "#27AE60")
+paleta_continente <- c(
+  "África" = "#9B59B6", "Américas" = "#F39C12", "Ásia" = "#1ABC9C", 
+  "Europa" = "#E67E22", "Oceania" = "#34495E", "Outro" = "#95A5A6"
+)
+
+# Função para plotar
+plot_surv <- function(df, titulo, paleta, show_legend = FALSE) {
+  ggplot(df, aes(x = time, y = surv, color = group)) +
+    geom_step(linewidth = 1.2) +
+    geom_ribbon(aes(ymin = lower, ymax = upper, fill = group), alpha = 0.2, color = NA, show.legend = FALSE) +
+    scale_color_manual(values = paleta, name = NULL) +
+    scale_fill_manual(values = paleta) +
+    labs(title = titulo, x = "Tempo (Anos)", y = "Probabilidade de Sobrevivência") +
+    theme_bw(base_size = 14) +
+    theme(
+      plot.title = element_text(face = "bold", hjust = 0.5, size = 16),
+      legend.position = if (show_legend) c(0.9, 0.7) else "none",  # topo direito com leve ajuste vertical
+      legend.background = element_rect(fill = alpha("black", 0.2), color = "black", size = 0.3),
+      legend.key = element_rect(fill = alpha("white", 0.5)),
+      legend.key.size = unit(1.2, "lines"),
+      legend.text = element_text(size = 12),   # tamanho texto legenda
+      legend.title = element_text(size = 13, face = "bold")  # tamanho título legenda (se houver)
+    )
+}
+
+
+# Criar gráficos
+p1 <- plot_surv(df0, "Global", paleta_global, show_legend = TRUE)
+p2 <- plot_surv(df1, "Por Variante", paleta_variante, show_legend = TRUE)
+p3 <- plot_surv(df2, "Por Continente", paleta_continente, show_legend = TRUE)
+
+# Combinar gráficos verticalmente com título principal
+grid.arrange(
+  p1, p2, p3,
+  ncol = 1,
+  heights = c(1.7, 1.7, 1.7),
+  top = grid::textGrob("Análise de Sobrevivência: Comparação entre Grupos", gp = grid::gpar(fontsize = 20, fontface = "bold"))
+)
+
+```
+
+```{r , warning= F}
+# selecionado o melhor modelo paramétrico #----------------------------------
+library(broom)
+surv_variants2 <- subset(surv_variants2, Duração > 0)
+
+# Ajuste do modelo exponencial
+modelo_exponencial <- survreg(
+  Surv(Duração, Status) ~ 
+    `Sequências detectadas` +    
+     Continente + 
+    `Taxa de mortalidade` + 
+    #`Total de Casos` + 
+    `Total de Mortes` +
+    `Taxa de crescimento`+ 
+    Grupo,
+  data = surv_variants2,
+  dist = "exp"
+);
+#plot_model(modelo_exponencial, vline.color = "red")
+
+# # Extrair os coeficientes com intervalo de confiança
+# df_coef <- tidy(modelo_exponencial, conf.int = TRUE)
+# df_coef$term <- iconv(df_coef$term, from = "", to = "ASCII//TRANSLIT")
+# 
+# ggplot(df_coef, aes(x = estimate, y = term)) +
+#   geom_point() +
+#   geom_vline(xintercept = 0, color = "red", linetype = "dashed", size = 1.3) +
+#   theme_minimal() +
+#   labs(title = "Efeitos do Modelo Exponencial", x = "Estimativa", y = "Variavel")
+```
+
+```{r , warning= F, fig.height=12, fig.width= 12}
+# Ajustar o modelo Weibull
+modelo_weibull <- survreg(
+  Surv(surv_variants2$`Duração`, Status) ~
+    `Sequências detectadas` +                                           Continente + 
+    #`Taxa de mortalidade` + 
+    #`Total de Casos` + 
+    `Total de Mortes` +
+    `Taxa de crescimento` + 
+    Grupo,
+    data = surv_variants2,
+  dist = "weibull"
+) ; 
+
+```
+
+```{r , warning= F}
+#Ajustar o modelo de lognormal
+modelo_lognormal <- survreg(
+  Surv(surv_variants2$`Duração`, Status) ~
+    `Sequências detectadas` +                                  Continente + 
+    #`Taxa de mortalidade` + 
+    #`Total de Casos` + 
+    `Total de Mortes` +
+    `Taxa de crescimento` + 
+    Grupo,
+    data = surv_variants2,
+  dist = "lognormal"
+) ; 
+# Extrair os coeficientes com intervalo de confiança
+# df_coef <- tidy(modelo_lognormal , conf.int = TRUE)
+# df_coef$term <- iconv(df_coef$term, from = "", to = "ASCII//TRANSLIT")
+# df_coef$term <- gsub("`", "", df_coef$term)
+# 
+# ggplot(df_coef, aes(x = estimate, y = term)) +
+#   geom_point() +
+#   geom_errorbarh(aes(xmin = conf.low, xmax = conf.high), height = 0.2) +
+#   geom_vline(xintercept = 0, color = "red", linetype = "dashed") +
+#   theme_bw() +
+#   labs(title = "Efeitos do Modelo lognormal", x = "Estimativa", y = "Variavel")
+
+```
+
+```{r , include= F, warning= F, fig.height=12, fig.width= 12}
+alpha_exp = exp(modelo_exponencial$coefficients[1]); 
+alpha_weib = exp(modelo_weibull$coefficients[1]);
+gama_weib <- 1/modelo_weibull$scale; 
+mi = modelo_lognormal$coefficients[1]; sigma = modelo_lognormal$scale;
+
+
+fit0 <- survfit(Surv(time = surv_variants2$`Duração`, event = Status) ~ 1, data = surv_variants2); 
+time <- fit0$time; 
+st_kamplermier <- fit0$surv; 
+st_exponencial <- exp((-time/alpha_exp)); 
+st_weibull <- exp(-(time/alpha_weib)^gama_weib); 
+st_lognormal <- pnorm((-log(time) + mi) / sigma); 
+st_modelos = cbind(time,
+                   st_kamplermier,
+                   st_exponencial,
+                   st_weibull,
+                   st_lognormal
+) %>% as.data.frame(); 
+
+# verificando qual modelo é mais adequado via método gráfico 1-------------
+graf1 = ggplot(data = data.frame(st_modelos), aes(x = st_exponencial, y = st_kamplermier)) +
+  ylab("S(t) estimada via modelo exponencial") + xlab("S(t) estimada via modelo de  Kaplan-Meier") +
+  geom_point() +
+  geom_smooth(method = "lm", se = FALSE, color = "purple", linewidth = 1)+
+  theme(
+    axis.text.x = element_text(hjust = 1, size = 12),
+    axis.title.y = element_text(size = 12),
+    axis.title.x = element_text(size = 12)
+  );
+graf2 = ggplot(data = data.frame(st_modelos), aes(x = st_weibull, y = st_kamplermier)) +
+  ylab("S(t) estimada via modelo weibull") + xlab("S(t) estimada via modelo de  Kaplan-Meier") +
+  geom_point() +
+  geom_smooth(method = "lm", se = FALSE, color = "purple", linewidth = 1)+
+  theme(
+    axis.text.x = element_text(hjust = 1, size = 12),
+    axis.title.y = element_text(size = 12),
+    axis.title.x = element_text(size = 12)
+  );
+graf3 = ggplot(data = data.frame(st_modelos), aes(x = st_lognormal, y = st_kamplermier)) +
+  ylab("S(t) estimada via modelo lognormal") + xlab("S(t) estimada via modelo de  Kaplan-Meier") +
+  geom_point() +
+  geom_smooth(method = "lm", se = FALSE, color = "purple", linewidth = 1)+
+  theme(
+    axis.text.x = element_text(hjust = 1, size = 12),
+    axis.title.y = element_text(size = 12),
+    axis.title.x = element_text(size = 12)
+  );
+
+gridExtra::grid.arrange(graf1,graf2,graf3, ncol =3, nrow =1)
+
+# verificando qual modelo é mais adequado via método gráfico 2-------------
+
+graf4 = ggplot(data = data.frame(st_modelos), aes(x = time, y = -log(st_kamplermier))) +
+  labs(
+    x = "tempos",
+    y = expression(-log(S(t)))
+  ) +
+  geom_point() +
+  geom_smooth(method = "lm", se = FALSE, color = "purple", linewidth = 1)+
+  theme(
+    axis.text.x = element_text(hjust = 1, size = 12),
+    axis.title.y = element_text(size = 12),
+    axis.title.x = element_text(size = 12)
+  ); 
+
+graf5 = ggplot(data = data.frame(st_modelos), aes(x = time, y = log(-log(st_kamplermier)))) +
+  labs(
+    x = expression(log(tempos)),
+    y = expression(-log(S(t)))
+  ) +
+  geom_point() +
+  geom_smooth(method = "lm", se = FALSE, color = "purple", linewidth = 1)+
+  theme(
+    axis.text.x = element_text(hjust = 1, size = 12),
+    axis.title.y = element_text(size = 12),
+    axis.title.x = element_text(size = 12));
+
+graf6 = ggplot(data = data.frame(st_modelos), aes(x = time, y = qnorm(st_kamplermier))) +
+  ylab("expression(Phi^-1 * (S(t)))") +   
+  xlab("log(tempos)") +
+  geom_point() +
+  geom_smooth(method = "lm", se = FALSE, color = "purple", linewidth = 1)+
+  theme(
+    axis.text.x = element_text(hjust = 1, size = 12),
+    axis.title.y = element_text(size = 12),
+    axis.title.x = element_text(size = 12)
+  );
+
+gridExtra::grid.arrange(graf4,graf5,graf6, ncol =3, nrow =1)
+```
+
+## **teste de razão de verossimilhança**
+
+```{r,  }
+#requir
+# teste de razão de verossimilhança; -------------------------------------
+# Ajustando três modelos
+modelo_gamma <- flexsurvreg(Surv(surv_variants2$`Duração`, Status) ~ 1, data = surv_variants2, dist = "gengamma")
+resultado_teste1 <- lrtest(modelo_gamma, modelo_exponencial); resultado_teste1 
+
+```
+
+### O teste rejeitou a hipotese h0, ou seja, o modelo exponencial em função do modelo gamma
+
+```{r,  }
+resultado_teste2 <- lrtest(modelo_gamma, modelo_weibull); resultado_teste2
+
+
+```
+
+### O teste rejeitou a hipotese h0, ou seja, o modelo weibull em função do modelo gamma
+
+```{r,  }
+
+resultado_teste3 <- lrtest(modelo_gamma, modelo_lognormal); resultado_teste3 
+```
+
+### O teste rejeitou a hipotese h0, ou seja, o modelo lognormal em função do modelo gamma
+
+## **Critério AIC e BIC**
+
+```{r,  }
+AIC(modelo_exponencial, modelo_weibull, modelo_lognormal) #modelo exponencial menor críterio AIC 
+BIC(modelo_exponencial, modelo_weibull, modelo_lognormal) #modelo exponencial menor críterio BIC 
+```
+
+## **Verificando os resíduos de Cox-Snell para o modelo exponencial**
+
+```{r , fig.height=12, fig.width= 12}
+
+#----- análise residual do modelo escolhido ----------------------------------------------
+tempo<-sort(surv_variants2$Duração);  #temo em dias 200,340,360
+
+x1 <- `Sequências detectadas`  # beta1
+continente_num <- as.numeric(as.factor(Continente)) - 0
+x2 <- as.numeric(continente_num == 1)  # Americas (beta2)
+x3 <- as.numeric(continente_num == 2)  # Asia     (beta3)
+x4 <- as.numeric(continente_num == 3)  # Europe   (beta4)
+x5 <- as.numeric(continente_num == 4)  # Oceania  (beta5)
+x6 <- as.numeric(continente_num == 5)  # Outro    (beta6)
+#x7 <- `Taxa de mortalidade`  # beta7
+#x8 <- `Total de Casos`       # beta8
+x7 <- `Total de Mortes`      # beta9
+x8 <- `Taxa de crescimento` # beta10
+grupo_num <- as.numeric(as.factor(Grupo)) - 0
+x9 <- as.numeric(grupo_num == 1)  # (beta11)
+x10 <- as.numeric(grupo_num == 2)  # (beta12)
+
+b0 = modelo_exponencial$coefficients[1];
+b1 = modelo_exponencial$coefficients[2];
+b2 = modelo_exponencial$coefficients[3];
+b3 = modelo_exponencial$coefficients[4];
+b4 = modelo_exponencial$coefficients[5];
+b5 = modelo_exponencial$coefficients[6];
+b6 = modelo_exponencial$coefficients[7];
+b7 = modelo_exponencial$coefficients[8];
+b8 = modelo_exponencial$coefficients[9];
+b9 = modelo_exponencial$coefficients[10];
+b10 = modelo_exponencial$coefficients[11];
+
+
+res1 = Duração*exp(-b0 -b1*x1 -b2*x2-b3*x3-b4*x4-b5*x5
+                 -b6*x6 - b7*x7- b8*x8-b9*x9-b10*x10) ;
+ekm1 <- survfit(Surv(time = res1, event = Status) ~ 1, type = c("kaplan-meier")); 
+
+p1 = ggsurvplot(
+  ekm1,
+  data = surv_variants ,
+  conf.int = FALSE,
+  #conf.int.style = "ribbon",
+  #conf.int.alpha = 0.1,
+  #censor.shape = "I",
+  #censor.size = 4,
+  #legend.position = "top",
+  legend = "none",
+  legend.title = "Ànalise de Resíduos",
+  #legend.labs = c("Kampler Mier", "Expoencial"),
+  ggtheme = theme_bw()
+) + labs(x = "Resíduos", y = "S(e) estimada")
+res_ord1 <-sort(res1)
+exp1<-exp(-(res_ord1))
+exp_data1 <- data.frame(res_ord1,exp1)
+g1 <- p1$plot; g1 <- g1 + geom_line(data = exp_data1, aes(x = res_ord1, y = exp1), color = "black")
+g1 <- g1 + annotate("text", x = 0.1, y = 0.75, 
+                    label = "Exponencial(1)", color = "black", size = 4);
+
+
+s_res_km1 = ekm1$surv; 
+t1 = ekm1$time; 
+s_res_exp1 = exp(-t1)
+st_data = data.frame(s_res_km1,s_res_exp1)
+
+g2 = ggplot(data = data.frame(st_data), aes(x = s_res_km1, y = s_res_exp1)) +
+  ylab("S(e) exponencial)") + xlab("S(e) Kaplan Meier") +
+  geom_point() +
+  geom_smooth(method = "lm", se = FALSE, color = "purple", linewidth = 1)+
+  theme(
+    axis.text.x = element_text(hjust = 1, size = 12),
+    axis.title.y = element_text(size = 12),
+    axis.title.x = element_text(size = 12)
+  )+theme_bw(); 
+gridExtra::grid.arrange(g1,g2, ncol = 2, nrow = 1)
+```
+
+### Como podemos visualizar, no modelo exponencial há afastamento grande da curva exponencial no gráfico dos resíduos padronizados versus os resíduos estimados via Kaplan-Meier desde do começo da curva até ao recorrer das censuras. Isso indica que o modelo não é uma boa escolha para prosseguirmos com as estimativas.
+
+## **Verificando os resíduos de Cox-Snell para o modelo Weibull**
+
+```{r , fig.height=12, fig.width= 12}
+# # análise residual do modelo ----------------------------------------------
+tempo<-sort(surv_variants2$Duração);  #temo em dias 200,340,360
+
+x1 <- `Sequências detectadas`  # beta1
+continente_num <- as.numeric(as.factor(Continente)) - 0
+x2 <- as.numeric(continente_num == 1)  # Americas (beta2)
+x3 <- as.numeric(continente_num == 2)  # Asia     (beta3)
+x4 <- as.numeric(continente_num == 3)  # Europe   (beta4)
+x5 <- as.numeric(continente_num == 4)  # Oceania  (beta5)
+x6 <- as.numeric(continente_num == 5)  # Outro    (beta6)
+#x7 <- `Taxa de mortalidade`  # beta7
+#x8 <- `Total de Casos`       # beta8
+x7 <- `Total de Mortes`      # beta9
+x8 <- `Taxa de crescimento` # beta10
+grupo_num <- as.numeric(as.factor(Grupo)) - 0
+x9 <- as.numeric(grupo_num == 1)  # (beta11)
+x10 <- as.numeric(grupo_num == 2)  # (beta12)
+
+b0 = modelo_weibull$coefficients[1];
+b1 = modelo_weibull$coefficients[2];
+b2 = modelo_weibull$coefficients[3];
+b3 = modelo_weibull$coefficients[4];
+b4 = modelo_weibull$coefficients[5];
+b5 = modelo_weibull$coefficients[6];
+b6 = modelo_weibull$coefficients[7];
+b7 = modelo_weibull$coefficients[8];
+b8 = modelo_weibull$coefficients[9];
+b9 = modelo_weibull$coefficients[10];
+b10 = modelo_weibull$coefficients[11];
+
+res2 = (tempo*exp(-b0 -b1*x1 -b2*x2-b3*x3-b4*x4-b5*x5- b6*x6-b7*x7-b8*x8-b9*x9-b10*x10))^(1/modelo_weibull$scale);
+ekm2 <- survfit(Surv(time = res2, event = Status) ~ 1, type = c("kaplan-meier")); 
+
+p2 = ggsurvplot(
+  ekm2,
+  data = surv_variants ,
+  conf.int = FALSE,
+  #conf.int.style = "ribbon",
+  #conf.int.alpha = 0.1,
+  #censor.shape = "I",
+  #censor.size = 4,
+  #legend.position = "top",
+  legend = "none",
+  legend.title = "Ànalise de Resíduos",
+  #legend.labs = c("Kampler Mier", "Expoencial"),
+  ggtheme = theme_bw()
+) + labs(x = "Resíduos", y = "S(e) estimada")
+res_ord2 <-sort(res2)
+exp2<-exp(-res_ord2)
+exp_data1 <- data.frame(res_ord2,exp2)
+g3 <- p2$plot; g3 <- g3 + geom_line(data = exp_data1, aes(x = res_ord2, y = exp2), color = "black")
+g3 <- g3 + annotate("text", x = 0.1, y = 0.75,
+                    label = "Exponencial(1)", color = "black", size = 4) + tema;
+
+s_res_km2 = ekm2$surv; 
+t2 = ekm2$time;
+s_res_exp2 = exp(-t2)
+st_data2 = data.frame(s_res_km2,s_res_exp2)
+
+g4 = ggplot(data = data.frame(st_data2), aes(x = s_res_km2, y = s_res_exp2)) +
+  ylab("S(e) exponencial)") + xlab("S(e) Kaplan Meier") +
+  geom_point() +
+  geom_smooth(method = "lm", se = FALSE, color = "purple", linewidth = 1)+
+  theme_bw() +
+  tema ; 
+
+gridExtra::grid.arrange(g3,g4, ncol = 2, nrow = 1)
+
+
+```
+
+### Como podemos visualizar, no modelo weibull não há afastamento da curva exponencial no gráfico dos resíduos padronizados versus os resíduos estimados via Kaplan-Meier. Isso indica que o modelo é uma boa escolha para prosseguirmos com as estimativas.
+
+## **Verificando os resíduos de Cox-Snell para o modelo lognormal**
+
+```{r , fig.height=12, fig.width= 12 }
+## 1. Cálculo dos Resíduos -------------------------------------------------
+
+# Preditor linear
+xb <- model.matrix(modelo_lognormal) %*% coef(modelo_lognormal)
+
+# Resíduos padronizados
+res <- (log(surv_variants2$Duração) - xb)/modelo_lognormal$scale
+
+# Resíduos de Cox-Snell
+ei <- -log(1 - pnorm(res))
+
+## 2. Preparação dos surv_variants  -------------------------------------------------
+
+# Curva Kaplan-Meier para resíduos
+ekm_res <- survfit(Surv(ei, surv_variants2$Status) ~ 1)
+
+# Dataframe para o gráfico Q-Q
+qq_data <- data.frame(
+  surv_km = ekm_res$surv,
+  surv_exp = exp(-ekm_res$time)
+)
+
+# Dataframe para curva exponencial (usando todos os resíduos ordenados)
+res_ord <- sort(ei)
+exp_data <- data.frame(
+  res_ord = res_ord,
+  exp_curve = exp(-res_ord)
+)
+
+## 3. Construção dos Gráficos ----------------------------------------------
+
+# Gráfico Q-Q Plot
+g_left <- ggplot(qq_data, aes(x = surv_exp, y = surv_km)) +
+  geom_point(color = "black", size = 2) +
+  geom_abline(intercept = 0, slope = 1, color = "blue", linewidth = 1) +
+  labs(x = "Sobrevivência Teórica Exp(1)", 
+       y = "Sobrevivência Observada (KM)") +
+  theme_bw()
+
+# Gráfico de Sobrevivência com ggsurvplot
+g_right <- ggsurvplot(
+  survfit(Surv(ei, surv_variants2$Status) ~ 1),
+  data = surv_variants2,
+  conf.int = FALSE,
+  ggtheme = theme_bw(),
+  legend = "none"
+)$plot +
+  geom_line(data = exp_data, 
+            aes(x = res_ord, y = exp_curve), 
+            color = "black",
+            linewidth = 1) +
+  annotate("text", x = max(ei)*0.2, y = 0.8,
+           label = "Exponencial(1)", color = "black", size = 4) +
+  annotate("text", x = max(ei)*0.2, y = 0.7,
+           label = "Kaplan-Meier", color = "red", size = 4) +
+  labs(x = "Resíduos de Cox-Snell", 
+       y = "Probabilidade de Sobrevivência") +
+  theme(legend.position = "none")
+
+## 4. Layout Final ---------------------------------------------------------
+grid.arrange(g_right,g_left,  ncol = 2,
+             top = "Análise de Resíduos de Cox-Snell para Modelo Lognormal")
+```
+
+### Como podemos visualizar, o modelo lognormal há um leve afastamento da curva exponencial no gráfico dos resíduos padronizados versus os resíduos estimados via Kaplan-Meier. Isso indica que o modelo não é uma boa escolha para prosseguirmos com as estimativas.
+
+### diante de todos os modelos demontrados, vimos que aquele entre os três ajustados, aquele segundo o método análise resídual de Cox - snell está melhor ajustado é justamente o modelo weibull e podemos seguir a análise.
+
+### **Verificando ajuste do modelo, possíveis influências**
+
+```{r , warning= F, fig.height=12, fig.width= 12}
+# Resíduos deviance, martingale, ou outros disponíveis
+res <- residuals(modelo_weibull, type = "deviance")
+df_res <- data.frame(res = res, ind = seq_along(res))
+
+ggplot(df_res, aes(x = ind, y = res)) + 
+  geom_point(size = 1.3) +
+  geom_hline(yintercept = 0, linetype = "dashed", color = "red") +
+  labs(
+    x = "Índex",
+    y = "Resíduos deviance",
+    title = "Resíduos do Modelo Weibull"
+  ) +
+  theme_bw() +
+  theme(
+    axis.text = element_text(size = 12),
+    axis.title = element_text(size = 14),
+    plot.title = element_text(size = 16, face = "bold", hjust = 0.5)
+  )
+
+```
+
+## **Verificando se existem pontos influentes no modelo escolhido**
+
+```{r  , , fig.height=12, fig.width= 12}
+# res_ldcase = residuals(modelo_weibull, type = "ldcase")
+# res_ldresp = residuals(modelo_weibull, type = "ldresp")
+# res_ldshape = residuals(modelo_weibull, type = "ldshape")
+# # DataFrame para ggplot
+# df_res1 <- data.frame(
+#   id = 1:length(res_ldcase),
+#   residual1 = res_ldcase
+# )
+# g1 = ggplot(df_res1, aes(x = id, y = residual1)) +
+#   geom_hline(yintercept = 0, linetype = "dashed", color = "red") +
+#   geom_point() +
+#   geom_text(aes(label = id), vjust = -0.7, size = 3) +
+#   labs(
+#     title = "Vetor de Parâmetros - Modelo Weibull",
+#     x = "Índice da Observação",
+#     y = "Resíduo"
+#   ) +
+#   theme_bw()
+# 
+# 
+# df_res2 <- data.frame(
+#   id = 1:length(res_ldresp),
+#   residual2 = res_ldresp
+# )
+# g2 = ggplot(df_res2, aes(x = id, y = residual2)) +
+#   geom_hline(yintercept = 0, linetype = "dashed", color = "red") +
+#   geom_point() +
+#   geom_text(aes(label = id), vjust = -0.7, size = 3) +
+#   labs(
+#     title = "Vetor de Preditos - Modelo Weibull",
+#     x = "Índice da Observação",
+#     y = "Resíduo"
+#   ) +
+#   theme_bw()
+# 
+# df_res3 <- data.frame(
+#   id = 1:length(res_ldshape),
+#   residual3 = res_ldshape
+# )
+# g3= ggplot(df_res3, aes(x = id, y = residual3)) +
+#   geom_hline(yintercept = 0, linetype = "dashed", color = "red") +
+#   geom_point() +
+#   geom_text(aes(label = id), vjust = -0.7, size = 3) +
+#   labs(
+#     title = "Vetor de Forma - Modelo Weibull",
+#     x = "Índice da Observação",
+#     y = "Resíduo"
+#   ) +
+#   theme_bw()
+# 
+# gridExtra::grid.arrange(g1, g2, g3, ncol= 3 ,nrow = 1)
+```
+
+### Como teve uma observação influente, vamos retirar ela e reajustar o modelo, ou seja, temos que
+
+```{r}
+
+surv_variants2 <- surv_variants2[-3459, ]
+
+modelo_weibull <- survreg(
+  Surv(surv_variants2$`Duração`, Status) ~
+    `Sequências detectadas` +                                           Continente + 
+    #`Taxa de mortalidade` + 
+    #`Total de Casos` + 
+    `Total de Mortes` +
+    `Taxa de crescimento` + 
+    Grupo,
+    data = surv_variants2,
+  dist = "weibull"
+) ; summary(modelo_weibull)
+```
+
+### **Verificando os efeitos para cada variável no modelo**
+
+```{r, echo= F,warning= F, fig.height=12, fig.width= 12}
+# Extrair os coeficientes com intervalo de confiança
+df_coef <- tidy(modelo_weibull, conf.int = TRUE)
+df_coef$term <- iconv(df_coef$term, from = "", to = "ASCII//TRANSLIT")
+df_coef$term <- gsub("`", "", df_coef$term)
+
+ggplot(df_coef, aes(x = estimate, y = term)) +
+  geom_point() +
+  geom_errorbarh(aes(xmin = conf.low, xmax = conf.high), height = 0.2) +
+  geom_vline(xintercept = 0, color = "red", linetype = "dashed") +
+  theme_bw() +
+  labs(title = "Efeitos do Modelo Weibull", x = "Estimativa", y = "Variavel")
+```
+
+## Interpretação Resumida dos Efeitos das Covariáveis
+
+- Maior número de sequências detectadas → aumenta a duração da epidemia 0,0182% a cada nova unidade da sequencia  
+- Epidemias na Ásia e Europa → duram cerca de 24% e 28% mais que no continente de referência.  
+- Categoria “Outro” → epidemias duram cerca de 40% menos.  
+- Total de mortes → aumento significativo, podendo a duração da epidemia 0,00134% a cada nova unidade de morte 
+- Taxa de crescimento → pequena, porém significativa, prolonga a duração.  
+- Grupo “Outros” → epidemias cerca de 52% mais curtas.  
+- Grupo “Variantes WHO” → epidemias cerca de 68% mais curtas.  
+
+## **Ajustando o modelo cox para as mesma covariáveis**
+
+```{r,  }
+# modelo de cox -----------------------------------------------------------
+cox_model <- coxph(Surv(Duração, Status) ~
+    `Sequências detectadas` +   
+     Continente + 
+    #`Taxa de mortalidade` + 
+    #`Total de Casos` + 
+    `Total de Mortes` +
+    `Taxa de crescimento` + 
+    Grupo,
+    data = surv_variants2) ;
+summary(cox_model)
+```
+
+**Teste de riscos proprocionais do modelo de cox**
+
+```{r , fig.height=12, fig.width= 12}
+#verificando a signficancia das variáveis para o modelo de cox
+#residuals(cox_model,type="scaledsch")
+RP = cox.zph(cox_model);#nenhuma variável e incluisve interações foram violadas, ou seja todas as variáveis são propricionais ao tempo
+
+RP_tabela = RP$table %>% as.data.frame() 
+colnames(RP_tabela) <- c("Qui-quadrado", "GL", "p-valor") 
+kable(RP_tabela, digits = 3, caption = "") %>%
+  kable_styling(bootstrap_options = c("striped", "hover", "condensed", "responsive")) %>%
+  row_spec(5, bold = TRUE, background = "#f2f2f2")
+```
+
+### Como podemos observar nenhuma das variáveis respeitou a hipotese de riscos proporcionais, porém observamos que normalmente o teste para amostras de tamanho grande tem uma certa tendência a rejeitar a hipotese de proporcionalidade.
+
+### **Resíduos de Schoenfeld, para análise reisudal do modelo de cox**
+
+```{r , fig.height=12, fig.width= 12}
+library(ggplot2)
+
+# Supondo que 'tema' já esteja definido anteriormente
+
+# Constrói o data.frame com resíduos
+zph <- cox.zph(cox_model, transform = "km")  # você pode usar "log" ou "rank" também
+
+df <- data.frame(
+  time = zph$time,
+  variable = rep(colnames(zph$y), each = nrow(zph$y)),
+  residual = as.vector(zph$y)
+)
+
+# Gráfico com intervalo de confiança
+g5 <- ggplot(df, aes(x = time / 365, y = residual)) +
+  geom_point(alpha = 0.5, size = 0.5) +
+  geom_smooth(method = "loess", se = TRUE, color = "blue", fill = "lightblue", span = 2) +
+  facet_wrap(~ variable, scales = "free") +
+  scale_y_continuous(labels = scales::comma)+
+  labs(
+    title = "Resíduos de Schoenfeld",
+    x = "Tempo em Anos",
+    y = "Resíduo"
+  ) +
+  theme_bw() +
+  tema +
+  theme(legend.position = "none"); g5
+
+ top_row <- arrangeGrob(g3, g4, ncol = 2, nrow = 1)
+ gridExtra::grid.arrange(top_row,g5, ncol = 1, nrow = 2, top = textGrob("Resíduo de Cox Snell", gp = gpar(fontsize = 18, fontface = "bold", fontfamily = "sans")))
+```
+
+### aparentemente nenhuma das covariáveis apresenta tendência ao longo do tempo, logo podemos acreditar que nenhumas delas desrespeita o princípio de riscos proprocionais, porém com a ressalva que o teste de hipótese observamos não é isso que acontece. Proceguimos com a análise.
+
+```{r , warning= F, fig.height=12, fig.width= 12 }
+
+# Kaplan-Meier
+# Criando dataframe com os tempos e probabilidades de sobrevivência do modelo Kaplan-Meier
+df_km <- data.frame(
+  time = fit0$time,    # Tempos do modelo Kaplan-Meier
+  surv = fit0$surv,    # Probabilidades de sobrevivência
+  model = "Kaplan-Meier"  # Identificador do modelo
+)
+
+# Modelo de Cox – curva média
+# Ajustando a curva de sobrevivência média do modelo Cox
+cox_fit <- survfit(cox_model)
+
+# Criando dataframe para o modelo Cox
+df_cox <- data.frame(
+  time = cox_fit$time,  # Tempos do modelo Cox
+  surv = cox_fit$surv,  # Probabilidades de sobrevivência
+  model = "Cox"         # Identificador do modelo
+)
+
+# Modelo Weibull ajustado com survreg
+# Cálculo da sobrevivência
+# Para isso, usamos a função de sobrevivência Weibull
+# A função de sobrevivência é dada por: S(t) = exp(-(t / scale) ^ shape)
+# Onde "shape" e "scale" são os parâmetros do modelo Weibull ajustado.
+
+# Obtendo os parâmetros do modelo Weibull
+shape <- modelo_weibull$scale  # Parâmetro de forma (shape)
+scale <- exp(modelo_weibull$coefficients[1])  # Parâmetro de escala (scale)
+
+# Criando uma sequência suave de tempos para plotar a curva Weibull
+# Isso garante que a curva apareça suave no gráfico
+times_weib <- seq(0, max(surv_variants2$`Duração`), length.out = 1000)
+
+# Calculando a probabilidade de sobrevivência para cada ponto da sequência
+surv_weib <- exp(-(times_weib/scale)^shape)
+
+# Criando dataframe para o modelo Weibull
+df_weib <- data.frame(
+  time = times_weib,    # Tempos calculados para a curva
+  surv = surv_weib,     # Probabilidades calculadas
+  model = "Weibull"     # Identificador do modelo
+)
+
+# Combinando apenas para o gráfico (sem juntar as colunas)
+# Cada modelo mantém seus próprios tempos e probabilidades
+df_plot <- bind_rows(df_km, df_cox, df_weib)
+
+# Criando o gráfico com as três curvas
+ggplot(df_plot, aes(x = time, y = surv, color = model)) +
+  # Usando geom_step para Kaplan-Meier e Cox (curvas escalonadas)
+  geom_step(data = filter(df_plot, model %in% c("Kaplan-Meier", "Cox")), 
+            linewidth = 1, alpha = 0.8) +
+  # Usando geom_line para Weibull (curva suave)
+  geom_line(data = filter(df_plot, model == "Weibull"), 
+            linewidth = 1, alpha = 0.8) +
+  # Configurações do gráfico
+  labs(title = "Curvas de Sobrevivência: Kaplan-Meier, Cox e Weibull",
+       x = "Tempo",
+       y = "Probabilidade de Sobrevivência",
+       color = "Modelo") +
+  theme_bw() +
+  # Definindo cores para cada modelo
+  scale_color_manual(values = c("Kaplan-Meier" = "blue", 
+                               "Cox" = "red", 
+                               "Weibull" = "green4")) + tema
+```
